@@ -48,11 +48,20 @@ func (b *byteReader) extend() int {
 		b.grow()
 	}
 	remaining += b.offset
-	n, err := b.r.Read(b.data[remaining:cap(b.data)])
-	// reduce length to the existing plus the data we read.
-	b.data = b.data[:remaining+n]
-	b.err = err
-	return n
+	// A zero-byte read without an error does not indicate EOF. Bound
+	// retries so a stalled reader cannot keep the scanner spinning.
+	const maxConsecutiveEmptyReads = 100
+	b.data = b.data[:remaining]
+	for range maxConsecutiveEmptyReads {
+		n, err := b.r.Read(b.data[remaining:cap(b.data)])
+		if n > 0 || err != nil {
+			b.data = b.data[:remaining+n]
+			b.err = err
+			return n
+		}
+	}
+	b.err = io.ErrNoProgress
+	return 0
 }
 
 // grow grows the buffer, moving the active data to the front.
