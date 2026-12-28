@@ -196,3 +196,27 @@ func testScanner(t *testing.T, sz int) {
 		})
 	}
 }
+
+type emptyReads struct{ remaining int }
+
+func (r *emptyReads) Read([]byte) (int, error) {
+	if r.remaining == 0 {
+		return 0, io.EOF
+	}
+	r.remaining--
+	return 0, nil
+}
+
+func TestScannerNextEmptyRead(t *testing.T) {
+	s := NewScanner(io.MultiReader(&emptyReads{1}, strings.NewReader(`"he`), &emptyReads{1}, strings.NewReader(`llo"`)))
+	if got := string(s.Next()); got != `"hello"` {
+		t.Fatalf("got %q, want a complete string token", got)
+	}
+}
+
+func TestScannerNoProgress(t *testing.T) {
+	s := NewScanner(&emptyReads{101})
+	if got := s.Next(); len(got) != 0 || s.Error() != io.ErrNoProgress {
+		t.Fatalf("got %q, %v, want no token and io.ErrNoProgress", got, s.Error())
+	}
+}
